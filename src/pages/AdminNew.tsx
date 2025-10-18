@@ -1,0 +1,1317 @@
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import AdminNavbar from '@/components/AdminNavbar';
+import AdminProfile from '@/components/AdminProfile';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
+import { Badge } from '@/components/ui/badge';
+import { 
+  Table, 
+  TableBody, 
+  TableCell, 
+  TableHead, 
+  TableHeader, 
+  TableRow 
+} from '@/components/ui/table';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { productsApi, categoriesApi, reviewsApi, ordersApi } from '@/lib/api';
+import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/hooks/use-auth';
+import { 
+  Package, 
+  FolderTree, 
+  Star, 
+  TrendingUp, 
+  Plus, 
+  Edit, 
+  Trash2,
+  Check,
+  X,
+  MessageCircle
+} from 'lucide-react';
+
+type Product = {
+  id: string;
+  name: string;
+  brand: string;
+  price: string;
+  category: string;
+  type: string;
+  size: string;
+  description: string;
+  notes: {
+    main_notes: string[];
+    top_notes: string[];
+  } | null;
+  image_urls: string[];
+  stock: number;
+  rating: string;
+  best_selling: boolean;
+};
+
+type Category = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  image_url: string;
+};
+
+type Review = {
+  id: string;
+  product_id: string;
+  name: string;
+  rating: number;
+  comment: string;
+  approved: boolean;
+};
+
+export default function AdminDashboard() {
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const { isAuthenticated, token, loading: authLoading } = useAuth();
+  
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [orders, setOrders] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  
+  // Product form state
+  const [productDialog, setProductDialog] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [productForm, setProductForm] = useState({
+    id: '',
+    name: '',
+    brand: '',
+    price: '',
+    category: '',
+    type: 'PRODUIT',
+    size: '100ml',
+    description: '',
+    main_notes: '',
+    top_notes: '',
+    image_urls: '',
+    stock: 0,
+  });
+
+  // Category form state
+  const [categoryDialog, setCategoryDialog] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [categoryForm, setCategoryForm] = useState({
+    name: '',
+    slug: '',
+    description: '',
+    image_url: '',
+  });
+
+  // Check authentication
+  useEffect(() => {
+    // Wait for auth to finish loading before checking
+    if (authLoading) return;
+    
+    if (!isAuthenticated || !token) {
+      toast({
+        title: 'غير مصرح',
+        description: 'يرجى تسجيل الدخول أولاً',
+        variant: 'destructive',
+      });
+      navigate('/login');
+    }
+  }, [isAuthenticated, token, authLoading, navigate, toast]);
+
+  useEffect(() => {
+    fetchAllData();
+  }, []);
+
+  // Helper function to handle API errors
+  const handleApiError = (error: any, operation: string) => {
+    console.error(`Error during ${operation}:`, error);
+    
+    let errorMessage = error?.message || 'حدث خطأ غير متوقع';
+    let shouldLogout = false;
+
+    // Check if it's an auth error
+    if (error?.isAuthError || error?.status === 401 || error?.message?.includes('401')) {
+      errorMessage = 'انتهت جلستك. يرجى تسجيل الدخول مرة أخرى.';
+      shouldLogout = true;
+    } else if (error?.isNetworkError) {
+      errorMessage = 'فشل الاتصال بالخادم. يرجى التحقق من اتصال الإنترنت.';
+    }
+
+    toast({
+      title: 'خطأ',
+      description: errorMessage,
+      variant: 'destructive',
+    });
+
+    if (shouldLogout) {
+      setTimeout(() => navigate('/login'), 1500);
+    }
+  };
+
+  const fetchAllData = async () => {
+    try {
+      const [productsData, categoriesData, reviewsData, ordersData] = await Promise.all([
+        productsApi.getAll({}).catch((err) => {
+          console.error('Error fetching products:', err);
+          return [];
+        }),
+        categoriesApi.getAll().catch((err) => {
+          console.error('Error fetching categories:', err);
+          return [];
+        }),
+        reviewsApi.getAll().catch((err) => {
+          console.error('Error fetching reviews:', err);
+          return [];
+        }),
+        ordersApi.getAll().catch((err) => {
+          console.error('Error fetching orders:', err);
+          return [];
+        }),
+      ]);
+      
+      // Ensure we always have arrays
+      setProducts(Array.isArray(productsData) ? productsData : []);
+      setCategories(Array.isArray(categoriesData) ? categoriesData : []);
+      setReviews(Array.isArray(reviewsData) ? reviewsData : []);
+      setOrders(Array.isArray(ordersData) ? ordersData : []);
+    } catch (error: any) {
+      console.error('Error fetching data:', error);
+      // Set empty arrays as fallback
+      setProducts([]);
+      setCategories([]);
+      setReviews([]);
+      setOrders([]);
+      handleApiError(error, 'تحميل البيانات');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Product handlers
+  const openProductDialog = (product?: Product) => {
+    if (product) {
+      setEditingProduct(product);
+      setProductForm({
+        id: product.id,
+        name: product.name,
+        brand: product.brand,
+        price: product.price,
+        category: product.category,
+        type: product.type,
+        size: product.size || '100ml',
+        description: product.description || '',
+        main_notes: product.notes?.main_notes?.join(', ') || '',
+        top_notes: product.notes?.top_notes?.join(', ') || '',
+        image_urls: product.image_urls?.join('\n') || '',
+        stock: product.stock,
+      });
+    } else {
+      setEditingProduct(null);
+      setProductForm({
+        id: '',
+        name: '',
+        brand: '',
+        price: '',
+        category: '',
+        type: 'PRODUIT',
+        size: '100ml',
+        description: '',
+        main_notes: '',
+        top_notes: '',
+        image_urls: '',
+        stock: 0,
+      });
+    }
+    setProductDialog(true);
+  };
+
+  const handleSaveProduct = async () => {
+    try {
+      const productData = {
+        ...productForm,
+        price: parseFloat(productForm.price),
+        notes: {
+          main_notes: productForm.main_notes.split(',').map(n => n.trim()).filter(Boolean),
+          top_notes: productForm.top_notes.split(',').map(n => n.trim()).filter(Boolean),
+        },
+        image_urls: productForm.image_urls.split('\n').map(url => url.trim()).filter(Boolean),
+      };
+
+      if (editingProduct) {
+        await productsApi.update(editingProduct.id, productData);
+        toast({ 
+          title: '✅ نجح', 
+          description: 'تم تحديث المنتج بنجاح',
+          className: 'bg-green-50 border-green-200',
+        });
+      } else {
+        await productsApi.create(productData);
+        toast({ 
+          title: '✅ نجح', 
+          description: 'تم إضافة المنتج بنجاح',
+          className: 'bg-green-50 border-green-200',
+        });
+      }
+      
+      setProductDialog(false);
+      fetchAllData();
+    } catch (error: any) {
+      handleApiError(error, editingProduct ? 'تحديث المنتج' : 'إضافة المنتج');
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    if (!confirm('هل أنت متأكد من حذف هذا المنتج؟')) return;
+    
+    try {
+      await productsApi.delete(productId);
+      toast({ 
+        title: '✅ نجح', 
+        description: 'تم حذف المنتج',
+        className: 'bg-green-50 border-green-200',
+      });
+      fetchAllData();
+    } catch (error: any) {
+      handleApiError(error, 'حذف المنتج');
+    }
+  };
+
+  const handleToggleBestSelling = async (productId: string) => {
+    try {
+      const result = await productsApi.toggleBestSelling(productId) as any;
+      toast({
+        title: '✅ نجح',
+        description: result.best_selling ? 'تمت الإضافة للأكثر مبيعاً' : 'تمت الإزالة من الأكثر مبيعاً',
+        className: 'bg-green-50 border-green-200',
+      });
+      // Update local state immediately
+      setProducts(products.map(p => 
+        p.id === productId ? { ...p, best_selling: result.best_selling } : p
+      ));
+    } catch (error: any) {
+      handleApiError(error, 'تحديث حالة الأكثر مبيعاً');
+    }
+  };
+
+  // Category handlers
+  const openCategoryDialog = (category?: Category) => {
+    if (category) {
+      setEditingCategory(category);
+      setCategoryForm({
+        name: category.name,
+        slug: category.slug,
+        description: category.description || '',
+        image_url: category.image_url || '',
+      });
+    } else {
+      setEditingCategory(null);
+      setCategoryForm({
+        name: '',
+        slug: '',
+        description: '',
+        image_url: '',
+      });
+    }
+    setCategoryDialog(true);
+  };
+
+  const handleSaveCategory = async () => {
+    try {
+      if (editingCategory) {
+        await categoriesApi.update(editingCategory.id, categoryForm);
+        toast({ 
+          title: '✅ نجح', 
+          description: 'تم تحديث الفئة بنجاح',
+          className: 'bg-green-50 border-green-200',
+        });
+      } else {
+        await categoriesApi.create(categoryForm);
+        toast({ 
+          title: '✅ نجح', 
+          description: 'تم إضافة الفئة بنجاح',
+          className: 'bg-green-50 border-green-200',
+        });
+      }
+      
+      setCategoryDialog(false);
+      fetchAllData();
+    } catch (error: any) {
+      handleApiError(error, editingCategory ? 'تحديث الفئة' : 'إضافة الفئة');
+    }
+  };
+
+  const handleDeleteCategory = async (categoryId: string) => {
+    if (!confirm('هل أنت متأكد من حذف هذه الفئة؟')) return;
+    
+    try {
+      await categoriesApi.delete(categoryId);
+      toast({ 
+        title: '✅ نجح', 
+        description: 'تم حذف الفئة',
+        className: 'bg-green-50 border-green-200',
+      });
+      fetchAllData();
+    } catch (error: any) {
+      handleApiError(error, 'حذف الفئة');
+    }
+  };
+
+  // Review handlers
+  const handleApproveReview = async (reviewId: string) => {
+    try {
+      await reviewsApi.approve(reviewId);
+      toast({ 
+        title: '✅ نجح', 
+        description: 'تم الموافقة على التقييم',
+        className: 'bg-green-50 border-green-200',
+      });
+      fetchAllData();
+    } catch (error: any) {
+      handleApiError(error, 'الموافقة على التقييم');
+    }
+  };
+
+  const handleDeleteReview = async (reviewId: string) => {
+    if (!confirm('هل أنت متأكد من حذف هذا التقييم؟')) return;
+    
+    try {
+      await reviewsApi.delete(reviewId);
+      toast({ 
+        title: '✅ نجح', 
+        description: 'تم حذف التقييم',
+        className: 'bg-green-50 border-green-200',
+      });
+      fetchAllData();
+    } catch (error: any) {
+      handleApiError(error, 'حذف التقييم');
+    }
+  };
+
+  // Order handlers
+  const handleUpdateOrderStatus = async (orderId: string, newStatus: string) => {
+    try {
+      await ordersApi.updateStatus(orderId, newStatus);
+      toast({
+        title: '✅ نجح',
+        description: 'تم تحديث حالة الطلب',
+        className: 'bg-green-50 border-green-200',
+      });
+      fetchAllData();
+    } catch (error: any) {
+      handleApiError(error, 'تحديث حالة الطلب');
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    if (!confirm('هل أنت متأكد من حذف هذا الطلب؟')) return;
+    
+    try {
+      await ordersApi.delete(orderId);
+      toast({
+        title: '✅ نجح',
+        description: 'تم حذف الطلب',
+        className: 'bg-green-50 border-green-200',
+      });
+      fetchAllData();
+    } catch (error: any) {
+      handleApiError(error, 'حذف الطلب');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background">
+        <AdminNavbar />
+        <div className="container py-20 text-center">جاري التحميل...</div>
+      </div>
+    );
+  }
+
+  const stats = {
+    totalProducts: Array.isArray(products) ? products.length : 0,
+    totalCategories: Array.isArray(categories) ? categories.length : 0,
+    bestSellers: Array.isArray(products) ? products.filter(p => p.best_selling).length : 0,
+    pendingReviews: Array.isArray(reviews) ? reviews.filter(r => !r.approved).length : 0,
+    totalOrders: Array.isArray(orders) ? orders.length : 0,
+    pendingOrders: Array.isArray(orders) ? orders.filter((o: any) => o.status === 'pending').length : 0,
+  };
+
+  return (
+    <div className="min-h-screen bg-background">
+      <AdminNavbar />
+      
+      <div className="container py-4 md:py-8 px-4">
+        {/* Stats Cards */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-6 mb-6 md:mb-8">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 p-4 md:p-6">
+              <CardTitle className="text-xs md:text-sm font-medium">إجمالي المنتجات</CardTitle>
+              <Package className="h-3 w-3 md:h-4 md:w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent className="p-4 md:p-6 pt-0">
+              <div className="text-xl md:text-2xl font-bold">{stats.totalProducts}</div>
+            </CardContent>
+          </Card>
+          
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 p-4 md:p-6">
+              <CardTitle className="text-xs md:text-sm font-medium">الفئات</CardTitle>
+              <FolderTree className="h-3 w-3 md:h-4 md:w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent className="p-4 md:p-6 pt-0">
+              <div className="text-xl md:text-2xl font-bold">{stats.totalCategories}</div>
+            </CardContent>
+          </Card>
+          
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 p-4 md:p-6">
+              <CardTitle className="text-xs md:text-sm font-medium">الأكثر مبيعاً</CardTitle>
+              <TrendingUp className="h-3 w-3 md:h-4 md:w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent className="p-4 md:p-6 pt-0">
+              <div className="text-xl md:text-2xl font-bold">{stats.bestSellers}</div>
+            </CardContent>
+          </Card>
+          
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 p-4 md:p-6">
+              <CardTitle className="text-xs md:text-sm font-medium">تقييمات معلقة</CardTitle>
+              <Star className="h-3 w-3 md:h-4 md:w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent className="p-4 md:p-6 pt-0">
+              <div className="text-xl md:text-2xl font-bold">{stats.pendingReviews}</div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Tabs */}
+        <Tabs defaultValue="orders" className="space-y-4 md:space-y-6">
+          <TabsList className="grid w-full grid-cols-3 md:grid-cols-6 gap-1">
+            <TabsTrigger value="orders" className="text-xs md:text-sm">الطلبات</TabsTrigger>
+            <TabsTrigger value="products" className="text-xs md:text-sm">المنتجات</TabsTrigger>
+            <TabsTrigger value="categories" className="text-xs md:text-sm">الفئات</TabsTrigger>
+            <TabsTrigger value="reviews" className="text-xs md:text-sm">التقييمات</TabsTrigger>
+            <TabsTrigger value="bestsellers" className="text-xs md:text-sm">الأكثر مبيعاً</TabsTrigger>
+            <TabsTrigger value="profile" className="text-xs md:text-sm">الملف الشخصي</TabsTrigger>
+          </TabsList>
+
+          {/* Orders Tab */}
+          <TabsContent value="orders">
+            <Card>
+              <CardHeader className="p-4 md:p-6">
+                <div>
+                  <CardTitle className="text-lg md:text-xl">إدارة الطلبات</CardTitle>
+                  <CardDescription className="text-xs md:text-sm">
+                    {stats.totalOrders} طلب - {stats.pendingOrders} قيد الانتظار
+                  </CardDescription>
+                </div>
+              </CardHeader>
+              <CardContent className="p-0 md:p-6 md:pt-0">
+                {/* Desktop Table */}
+                <div className="hidden md:block rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="text-right">رقم الطلب</TableHead>
+                        <TableHead className="text-right">العميل</TableHead>
+                        <TableHead className="text-right">الهاتف</TableHead>
+                        <TableHead className="text-right">المنتجات</TableHead>
+                        <TableHead className="text-right">المبلغ</TableHead>
+                        <TableHead className="text-right">الحالة</TableHead>
+                        <TableHead className="text-right">التاريخ</TableHead>
+                        <TableHead className="text-right">إجراءات</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {orders.map((order: any) => (
+                        <TableRow key={order.id}>
+                          <TableCell className="font-mono text-xs">{order.id}</TableCell>
+                          <TableCell>
+                            <div>
+                              <div className="font-medium">{order.customer_name}</div>
+                              {order.customer_email && (
+                                <div className="text-xs text-muted-foreground">{order.customer_email}</div>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell>{order.customer_phone}</TableCell>
+                          <TableCell>
+                            <div className="text-sm">
+                              {order.items.map((item: any, idx: number) => (
+                                <div key={idx}>{item.name} (x{item.quantity})</div>
+                              ))}
+                            </div>
+                          </TableCell>
+                          <TableCell className="font-bold text-primary">{order.total_amount} درهم</TableCell>
+                          <TableCell>
+                            <Select 
+                              value={order.status}
+                              onValueChange={(value) => handleUpdateOrderStatus(order.id, value)}
+                            >
+                              <SelectTrigger className="w-[130px]">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="pending">قيد الانتظار</SelectItem>
+                                <SelectItem value="confirmed">مؤكد</SelectItem>
+                                <SelectItem value="processing">قيد التجهيز</SelectItem>
+                                <SelectItem value="shipped">تم الشحن</SelectItem>
+                                <SelectItem value="delivered">تم التسليم</SelectItem>
+                                <SelectItem value="cancelled">ملغي</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {new Date(order.created_at).toLocaleDateString('ar-MA')}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex gap-2">
+                              {order.whatsapp_url && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => window.open(order.whatsapp_url, '_blank')}
+                                  title="إرسال إشعار واتساب"
+                                >
+                                  <MessageCircle className="h-4 w-4 text-green-600" />
+                                </Button>
+                              )}
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleDeleteOrder(order.id)}
+                              >
+                                <Trash2 className="h-4 w-4 text-destructive" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                {/* Mobile Cards */}
+                <div className="md:hidden space-y-4 p-4">
+                  {orders.map((order: any) => (
+                    <Card key={order.id} className="p-4">
+                      <div className="space-y-3">
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <div className="font-bold">{order.customer_name}</div>
+                            <div className="text-xs text-muted-foreground font-mono">{order.id}</div>
+                          </div>
+                          <Badge variant={order.status === 'pending' ? 'secondary' : 'default'}>
+                            {order.status === 'pending' ? 'قيد الانتظار' : order.status}
+                          </Badge>
+                        </div>
+                        <div className="text-sm space-y-1">
+                          <div>📱 {order.customer_phone}</div>
+                          {order.customer_email && <div>📧 {order.customer_email}</div>}
+                          <div>📦 {order.items.length} منتج</div>
+                          <div className="font-bold text-primary">💰 {order.total_amount} درهم</div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Select 
+                            value={order.status}
+                            onValueChange={(value) => handleUpdateOrderStatus(order.id, value)}
+                          >
+                            <SelectTrigger className="flex-1">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="pending">قيد الانتظار</SelectItem>
+                              <SelectItem value="confirmed">مؤكد</SelectItem>
+                              <SelectItem value="processing">قيد التجهيز</SelectItem>
+                              <SelectItem value="shipped">تم الشحن</SelectItem>
+                              <SelectItem value="delivered">تم التسليم</SelectItem>
+                              <SelectItem value="cancelled">ملغي</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          {order.whatsapp_url && (
+                            <Button
+                              variant="outline"
+                              size="icon"
+                              onClick={() => window.open(order.whatsapp_url, '_blank')}
+                              title="إرسال إشعار واتساب"
+                            >
+                              <MessageCircle className="h-4 w-4 text-green-600" />
+                            </Button>
+                          )}
+                          <Button
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => handleDeleteOrder(order.id)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Products Tab */}
+          <TabsContent value="products">
+            <Card>
+              <CardHeader className="p-4 md:p-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <CardTitle className="text-lg md:text-xl">إدارة المنتجات</CardTitle>
+                    <CardDescription className="text-xs md:text-sm">عرض وتعديل وحذف المنتجات</CardDescription>
+                  </div>
+                  <Button onClick={() => openProductDialog()} size="sm" className="w-full sm:w-auto">
+                    <Plus className="h-4 w-4 mr-2" />
+                    إضافة منتج
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="p-0 md:p-6 md:pt-0">
+                {/* Mobile View - Cards */}
+                <div className="md:hidden space-y-3 p-4">
+                  {products.map((product) => (
+                    <Card key={product.id} className="p-4">
+                      <div className="flex gap-3">
+                        <img 
+                          src={product.image_urls[0]} 
+                          alt={product.name}
+                          className="h-20 w-20 rounded object-cover flex-shrink-0"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold text-sm truncate">{product.name}</h3>
+                          <p className="text-xs text-muted-foreground">{product.brand}</p>
+                          <div className="flex items-center gap-2 mt-2">
+                            <Badge variant="outline" className="text-xs">{product.category}</Badge>
+                            <span className="text-sm font-bold text-gold">{product.price} DH</span>
+                          </div>
+                          <div className="flex gap-2 mt-3">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openProductDialog(product)}
+                              className="flex-1"
+                            >
+                              <Edit className="h-3 w-3 mr-1" />
+                              تعديل
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => handleDeleteProduct(product.id)}
+                              className="flex-1"
+                            >
+                              <Trash2 className="h-3 w-3 mr-1" />
+                              حذف
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+
+                {/* Desktop View - Table */}
+                <div className="hidden md:block rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>الصورة</TableHead>
+                        <TableHead>الاسم</TableHead>
+                        <TableHead>العلامة</TableHead>
+                        <TableHead>الفئة</TableHead>
+                        <TableHead>السعر</TableHead>
+                        <TableHead>المخزون</TableHead>
+                        <TableHead>إجراءات</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {products.map((product) => (
+                        <TableRow key={product.id}>
+                          <TableCell>
+                            <img 
+                              src={product.image_urls[0]} 
+                              alt={product.name}
+                              className="h-12 w-12 rounded object-cover"
+                            />
+                          </TableCell>
+                          <TableCell className="font-medium">{product.name}</TableCell>
+                          <TableCell>{product.brand}</TableCell>
+                          <TableCell>
+                            <Badge variant="outline">{product.category}</Badge>
+                          </TableCell>
+                          <TableCell>{product.price} درهم</TableCell>
+                          <TableCell>{product.stock}</TableCell>
+                          <TableCell>
+                            <div className="flex gap-2">
+                              <Button 
+                                variant="ghost" 
+                                size="icon"
+                                onClick={() => openProductDialog(product)}
+                              >
+                                <Edit className="h-4 w-4" />
+                              </Button>
+                              <Button 
+                                variant="ghost" 
+                                size="icon"
+                                onClick={() => handleDeleteProduct(product.id)}
+                              >
+                                <Trash2 className="h-4 w-4 text-destructive" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Categories Tab */}
+          <TabsContent value="categories">
+            <Card>
+              <CardHeader className="p-4 md:p-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <CardTitle className="text-lg md:text-xl">إدارة الفئات</CardTitle>
+                    <CardDescription className="text-xs md:text-sm">عرض وتعديل الفئات</CardDescription>
+                  </div>
+                  <Button onClick={() => openCategoryDialog()} size="sm" className="w-full sm:w-auto">
+                    <Plus className="h-4 w-4 mr-2" />
+                    إضافة فئة
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="p-0 md:p-6 md:pt-0">
+                {/* Mobile View - Cards */}
+                <div className="md:hidden space-y-3 p-4">
+                  {categories.map((category) => (
+                    <Card key={category.id} className="p-4">
+                      <div className="space-y-2">
+                        <div>
+                          <h3 className="font-semibold text-sm">{category.name}</h3>
+                          <p className="text-xs text-muted-foreground">{category.slug}</p>
+                        </div>
+                        {category.description && (
+                          <p className="text-xs text-muted-foreground line-clamp-2">{category.description}</p>
+                        )}
+                        <div className="flex gap-2 pt-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openCategoryDialog(category)}
+                            className="flex-1"
+                          >
+                            <Edit className="h-3 w-3 mr-1" />
+                            تعديل
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleDeleteCategory(category.id)}
+                            className="flex-1"
+                          >
+                            <Trash2 className="h-3 w-3 text-destructive mr-1" />
+                            حذف
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+
+                {/* Desktop View - Table */}
+                <div className="hidden md:block rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>الاسم</TableHead>
+                        <TableHead>الرمز</TableHead>
+                        <TableHead>الوصف</TableHead>
+                        <TableHead>إجراءات</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {categories.map((category) => (
+                        <TableRow key={category.id}>
+                          <TableCell className="font-medium">{category.name}</TableCell>
+                          <TableCell>{category.slug}</TableCell>
+                          <TableCell>{category.description}</TableCell>
+                          <TableCell>
+                            <div className="flex gap-2">
+                              <Button 
+                                variant="ghost" 
+                                size="icon"
+                                onClick={() => openCategoryDialog(category)}
+                              >
+                                <Edit className="h-4 w-4" />
+                              </Button>
+                              <Button 
+                                variant="ghost" 
+                                size="icon"
+                                onClick={() => handleDeleteCategory(category.id)}
+                              >
+                                <Trash2 className="h-4 w-4 text-destructive" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Reviews Tab */}
+          <TabsContent value="reviews">
+            <Card>
+              <CardHeader className="p-4 md:p-6">
+                <div>
+                  <CardTitle className="text-lg md:text-xl">إدارة التقييمات</CardTitle>
+                  <CardDescription className="text-xs md:text-sm">الموافقة على التقييمات أو حذفها</CardDescription>
+                </div>
+              </CardHeader>
+              <CardContent className="p-0 md:p-6 md:pt-0">
+                {/* Mobile View - Cards */}
+                <div className="md:hidden space-y-3 p-4">
+                  {reviews.map((review) => {
+                    const product = products.find(p => p.id === review.product_id);
+                    return (
+                      <Card key={review.id} className="p-4">
+                        <div className="space-y-3">
+                          <div>
+                            <h3 className="font-semibold text-sm">{review.name}</h3>
+                            <p className="text-xs text-muted-foreground">{product?.name || review.product_id}</p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="flex">
+                              {[...Array(5)].map((_, i) => (
+                                <Star
+                                  key={i}
+                                  className={`h-3 w-3 ${
+                                    i < review.rating ? 'fill-yellow-400 text-yellow-400' : 'text-gray-300'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            {review.approved ? (
+                              <Badge variant="default" className="text-xs">موافق عليه</Badge>
+                            ) : (
+                              <Badge variant="secondary" className="text-xs">معلق</Badge>
+                            )}
+                          </div>
+                          {review.comment && (
+                            <p className="text-xs text-muted-foreground line-clamp-3">{review.comment}</p>
+                          )}
+                          <div className="flex gap-2 pt-2">
+                            {!review.approved && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleApproveReview(review.id)}
+                                className="flex-1"
+                              >
+                                <Check className="h-3 w-3 text-green-600 mr-1" />
+                                موافقة
+                              </Button>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDeleteReview(review.id)}
+                              className={!review.approved ? 'flex-1' : 'w-full'}
+                            >
+                              <Trash2 className="h-3 w-3 text-destructive mr-1" />
+                              حذف
+                            </Button>
+                          </div>
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop View - Table */}
+                <div className="hidden md:block rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>الاسم</TableHead>
+                        <TableHead>المنتج</TableHead>
+                        <TableHead>التقييم</TableHead>
+                        <TableHead>التعليق</TableHead>
+                        <TableHead>الحالة</TableHead>
+                        <TableHead>إجراءات</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {reviews.map((review) => {
+                        const product = products.find(p => p.id === review.product_id);
+                        return (
+                          <TableRow key={review.id}>
+                            <TableCell className="font-medium">{review.name}</TableCell>
+                            <TableCell className="text-sm">{product?.name || review.product_id}</TableCell>
+                            <TableCell>
+                              <div className="flex">
+                                {[...Array(5)].map((_, i) => (
+                                  <Star
+                                    key={i}
+                                    className={`h-4 w-4 ${
+                                      i < review.rating ? 'fill-yellow-400 text-yellow-400' : 'text-gray-300'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                            </TableCell>
+                            <TableCell className="max-w-xs truncate">{review.comment}</TableCell>
+                            <TableCell>
+                              {review.approved ? (
+                                <Badge variant="default">موافق عليه</Badge>
+                              ) : (
+                                <Badge variant="secondary">معلق</Badge>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex gap-2">
+                                {!review.approved && (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => handleApproveReview(review.id)}
+                                  >
+                                    <Check className="h-4 w-4 text-green-600" />
+                                  </Button>
+                                )}
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => handleDeleteReview(review.id)}
+                                >
+                                  <Trash2 className="h-4 w-4 text-destructive" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Best Sellers Tab */}
+          <TabsContent value="bestsellers">
+            <Card>
+              <CardHeader className="p-4 md:p-6">
+                <div>
+                  <CardTitle className="text-lg md:text-xl">إدارة الأكثر مبيعاً</CardTitle>
+                  <CardDescription className="text-xs md:text-sm">تبديل حالة "الأكثر مبيعاً" للمنتجات</CardDescription>
+                </div>
+              </CardHeader>
+              <CardContent className="p-0 md:p-6 md:pt-0">
+                {/* Mobile View - Cards */}
+                <div className="md:hidden space-y-3 p-4">
+                  {products.map((product) => (
+                    <Card key={product.id} className="p-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold text-sm truncate">{product.name}</h3>
+                          <p className="text-xs text-muted-foreground">{product.brand}</p>
+                          <p className="text-sm font-bold text-gold mt-1">{product.price} درهم</p>
+                        </div>
+                        <div className="flex flex-col items-center gap-1">
+                          <span className="text-xs text-muted-foreground">الأكثر مبيعاً</span>
+                          <Switch
+                            checked={product.best_selling}
+                            onCheckedChange={() => handleToggleBestSelling(product.id)}
+                          />
+                        </div>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+
+                {/* Desktop View - Table */}
+                <div className="hidden md:block rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>المنتج</TableHead>
+                        <TableHead>العلامة</TableHead>
+                        <TableHead>السعر</TableHead>
+                        <TableHead>الأكثر مبيعاً</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {products.map((product) => (
+                        <TableRow key={product.id}>
+                          <TableCell className="font-medium">{product.name}</TableCell>
+                          <TableCell>{product.brand}</TableCell>
+                          <TableCell>{product.price} درهم</TableCell>
+                          <TableCell>
+                            <Switch
+                              checked={product.best_selling}
+                              onCheckedChange={() => handleToggleBestSelling(product.id)}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Profile Tab */}
+          <TabsContent value="profile">
+            <AdminProfile />
+          </TabsContent>
+        </Tabs>
+
+        {/* Product Dialog */}
+        <Dialog open={productDialog} onOpenChange={setProductDialog}>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{editingProduct ? 'تعديل المنتج' : 'إضافة منتج جديد'}</DialogTitle>
+              <DialogDescription>
+                {editingProduct ? 'تعديل بيانات المنتج' : 'أدخل بيانات المنتج الجديد'}
+              </DialogDescription>
+            </DialogHeader>
+            
+            <div className="grid gap-4 py-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="product-id">معرّف المنتج</Label>
+                  <Input
+                    id="product-id"
+                    value={productForm.id}
+                    onChange={(e) => setProductForm({ ...productForm, id: e.target.value })}
+                    placeholder="product-id-slug"
+                    disabled={!!editingProduct}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="product-name">اسم المنتج</Label>
+                  <Input
+                    id="product-name"
+                    value={productForm.name}
+                    onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="product-brand">العلامة التجارية</Label>
+                  <Input
+                    id="product-brand"
+                    value={productForm.brand}
+                    onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="product-price">السعر (درهم)</Label>
+                  <Input
+                    id="product-price"
+                    type="number"
+                    value={productForm.price}
+                    onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="product-category">الفئة</Label>
+                  <Select
+                    value={productForm.category}
+                    onValueChange={(value) => setProductForm({ ...productForm, category: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="اختر الفئة" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {categories.map((cat) => (
+                        <SelectItem key={cat.id} value={cat.slug}>
+                          {cat.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="product-type">النوع</Label>
+                  <Select
+                    value={productForm.type}
+                    onValueChange={(value) => setProductForm({ ...productForm, type: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="PRODUIT">PRODUIT</SelectItem>
+                      <SelectItem value="TESTEUR">TESTEUR</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="product-stock">المخزون</Label>
+                  <Input
+                    id="product-stock"
+                    type="number"
+                    value={productForm.stock}
+                    onChange={(e) => setProductForm({ ...productForm, stock: parseInt(e.target.value) || 0 })}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="product-description">الوصف</Label>
+                <Textarea
+                  id="product-description"
+                  value={productForm.description}
+                  onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
+                  rows={3}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="main-notes">النفحات الرئيسية (مفصولة بفواصل)</Label>
+                  <Input
+                    id="main-notes"
+                    value={productForm.main_notes}
+                    onChange={(e) => setProductForm({ ...productForm, main_notes: e.target.value })}
+                    placeholder="woody, spicy, floral"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="top-notes">النفحات العليا (مفصولة بفواصل)</Label>
+                  <Input
+                    id="top-notes"
+                    value={productForm.top_notes}
+                    onChange={(e) => setProductForm({ ...productForm, top_notes: e.target.value })}
+                    placeholder="Bergamot, Lavender, Rose"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="image-urls">روابط الصور (كل رابط في سطر)</Label>
+                <Textarea
+                  id="image-urls"
+                  value={productForm.image_urls}
+                  onChange={(e) => setProductForm({ ...productForm, image_urls: e.target.value })}
+                  placeholder="https://example.com/image1.jpg&#10;https://example.com/image2.jpg"
+                  rows={3}
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="flex-col sm:flex-row gap-2">
+              <Button variant="outline" onClick={() => setProductDialog(false)} className="w-full sm:w-auto">
+                إلغاء
+              </Button>
+              <Button onClick={handleSaveProduct} className="w-full sm:w-auto">
+                {editingProduct ? 'حفظ التعديلات' : 'إضافة المنتج'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Category Dialog */}
+        <Dialog open={categoryDialog} onOpenChange={setCategoryDialog}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{editingCategory ? 'تعديل الفئة' : 'إضافة فئة جديدة'}</DialogTitle>
+              <DialogDescription>
+                {editingCategory ? 'تعديل بيانات الفئة' : 'أدخل بيانات الفئة الجديدة'}
+              </DialogDescription>
+            </DialogHeader>
+            
+            <div className="grid gap-4 py-4">
+              <div className="space-y-2">
+                <Label htmlFor="category-name">اسم الفئة</Label>
+                <Input
+                  id="category-name"
+                  value={categoryForm.name}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="category-slug">الرمز (Slug)</Label>
+                <Input
+                  id="category-slug"
+                  value={categoryForm.slug}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, slug: e.target.value })}
+                  placeholder="category-slug"
+                  disabled={!!editingCategory}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="category-description">الوصف</Label>
+                <Textarea
+                  id="category-description"
+                  value={categoryForm.description}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, description: e.target.value })}
+                  rows={2}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="category-image">رابط الصورة</Label>
+                <Input
+                  id="category-image"
+                  value={categoryForm.image_url}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, image_url: e.target.value })}
+                  placeholder="https://example.com/image.jpg"
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="flex-col sm:flex-row gap-2">
+              <Button variant="outline" onClick={() => setCategoryDialog(false)} className="w-full sm:w-auto">
+                إلغاء
+              </Button>
+              <Button onClick={handleSaveCategory} className="w-full sm:w-auto">
+                {editingCategory ? 'حفظ التعديلات' : 'إضافة الفئة'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </div>
+  );
+}
